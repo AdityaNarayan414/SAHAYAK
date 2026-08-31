@@ -1,0 +1,308 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  role      Role     @default(STUDENT)
+  name      String
+  studentId String?  @unique // Nullable for staff/admin
+  department String?
+  isActivated Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  requests       Request[]
+  documents      Document[]
+  tasks          Task[]
+  taskHistories  TaskHistory[]
+  auditLogs      AuditLog[]
+  conversations  Conversation[]
+  notifications  Notification[]
+}
+
+enum Role {
+  STUDENT
+  STAFF
+  ADMIN
+}
+
+model Service {
+  id                String   @id @default(uuid())
+  name              String
+  category          String
+  department        String
+  description       String
+  eligibility       String?
+  approvalRequired  Boolean  @default(true)
+  riskLevel         RiskLevel @default(MEDIUM)
+  processingDays    Int      @default(3)
+  status            ServiceStatus @default(AVAILABLE)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  requests          Request[]
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum ServiceStatus {
+  AVAILABLE
+  UNAVAILABLE
+  MAINTENANCE
+}
+
+model Request {
+  id          String   @id @default(uuid())
+  userId      String
+  serviceId   String
+  status      RequestStatus @default(SUBMITTED)
+  priority    Priority @default(NORMAL)
+  formData    Json     // Flexible JSON for dynamic form data
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user        User     @relation(fields: [userId], references: [id])
+  service     Service  @relation(fields: [serviceId], references: [id])
+  documents   Document[]
+  history     RequestHistory[]
+  tasks       Task[]
+}
+
+enum RequestStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  PENDING_APPROVAL
+  PROCESSING
+  APPROVED
+  COMPLETED
+  REJECTED
+  CANCELLED
+  REQUIRES_ACTION
+}
+
+enum Priority {
+  LOW
+  NORMAL
+  HIGH
+}
+
+model RequestHistory {
+  id        String   @id @default(uuid())
+  requestId String
+  status    RequestStatus
+  note      String?
+  createdAt DateTime @default(now())
+
+  request   Request  @relation(fields: [requestId], references: [id])
+}
+
+model Document {
+  id          String   @id @default(uuid())
+  userId      String
+  requestId   String?
+  name        String
+  category    String
+  url         String
+  status      DocStatus @default(PENDING)
+  createdAt   DateTime @default(now())
+
+  user        User     @relation(fields: [userId], references: [id])
+  request     Request? @relation(fields: [requestId], references: [id])
+}
+
+enum DocStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+model Task {
+  id           String      @id @default(uuid())
+  requestId    String
+  title        String
+  description  String?
+  assignedToId String?
+  department   String
+  status       TaskStatus  @default(PENDING)
+  priority     Priority    @default(NORMAL)
+  dueDate      DateTime?
+  completedAt  DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  request      Request     @relation(fields: [requestId], references: [id])
+  assignedTo   User?       @relation(fields: [assignedToId], references: [id])
+  history      TaskHistory[]
+}
+
+enum TaskStatus {
+  PENDING
+  ASSIGNED
+  IN_PROGRESS
+  BLOCKED
+  WAITING_FOR_STUDENT
+  WAITING_FOR_APPROVAL
+  COMPLETED
+  CANCELLED
+}
+
+model TaskHistory {
+  id         String     @id @default(uuid())
+  taskId     String
+  actorId    String?
+  status     TaskStatus
+  note       String?
+  createdAt  DateTime   @default(now())
+
+  task       Task       @relation(fields: [taskId], references: [id])
+  actor      User?      @relation(fields: [actorId], references: [id])
+}
+
+model AiToolConfig {
+  id               String   @id @default(uuid())
+  name             String   @unique
+  description      String
+  category         String
+  department       String?
+  status           Boolean  @default(true) // Enabled/Disabled
+  riskLevel        RiskLevel @default(LOW)
+  requiresApproval Boolean  @default(false)
+  allowedRoles     Role[]
+  lastExecutedAt   DateTime?
+  executionCount   Int      @default(0)
+  failedCount      Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model AuditLog {
+  id            String   @id @default(uuid())
+  actorId       String?
+  actorRole     Role?
+  action        String
+  resourceType  String
+  resourceId    String?
+  previousState Json?
+  newState      Json?
+  result        String   @default("SUCCESS")
+  reason        String?
+  createdAt     DateTime @default(now())
+
+  actor         User?    @relation(fields: [actorId], references: [id])
+}
+
+model PolicyConflict {
+  id          String   @id @default(uuid())
+  policyAId   String
+  policyBId   String
+  serviceId   String?
+  topic       String
+  severity    RiskLevel @default(MEDIUM)
+  status      ConflictStatus @default(DETECTED)
+  resolvedById String?
+  resolution  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+enum ConflictStatus {
+  DETECTED
+  UNDER_REVIEW
+  RESOLVED
+  ESCALATED
+  DISMISSED
+  ARCHIVED
+}
+
+model ApprovalWorkflow {
+  id          String   @id @default(uuid())
+  serviceId   String   @unique
+  name        String
+  description String?
+  status      Boolean  @default(true)
+  version     String   @default("1.0")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  stages      ApprovalStage[]
+}
+
+model ApprovalStage {
+  id          String   @id @default(uuid())
+  workflowId  String
+  stepOrder   Int
+  role        Role
+  department  String?
+  timeoutHrs  Int?
+  
+  workflow    ApprovalWorkflow @relation(fields: [workflowId], references: [id])
+}
+
+model KnowledgeChunk {
+  id        String   @id @default(uuid())
+  title     String
+  content   String
+  source    String
+  version   String   @default("1.0")
+  status    String   @default("ACTIVE")
+  embedding Unsupported("vector(768)")?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Conversation {
+  id        String    @id @default(uuid())
+  userId    String
+  title     String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  
+  user      User      @relation(fields: [userId], references: [id])
+  messages  Message[]
+}
+
+model Message {
+  id             String       @id @default(uuid())
+  conversationId String
+  role           String       // "user" or "model"
+  content        String
+  toolCalls      Json?        // Stores tool execution history for this message
+  createdAt      DateTime     @default(now())
+
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+}
+
+model Notification {
+  id          String   @id @default(uuid())
+  recipientId String
+  role        Role?
+  type        String
+  message     String
+  isRead      Boolean  @default(false)
+  requestId   String?
+  createdAt   DateTime @default(now())
+
+  recipient   User     @relation(fields: [recipientId], references: [id])
+}
+
+model SystemSetting {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  value       String
+  description String?
+  updatedAt   DateTime @updatedAt
+}
